@@ -1,0 +1,29 @@
+name: Bug report
+description: Report a reproducible issue using test data and redacted details.
+title: "Bug: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please use dummy window titles and clipboard entries. Do not attach private screenshots, clipboard history, configuration backups, or credentials. For a vulnerability, use **Security → Report a vulnerability** instead.
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version, Mac architecture, and monitor arrangement
+      placeholder: macOS 14.x, arm64, laptop plus external display
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: MacMiter commit or build and launch method
+      placeholder: commit SHA; packaged app or swift run
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps with dummy data, expected result, and actual result
+      description: Mention the profile and relevant permission states if they matter. Do not include private titles or clipboard text.
+    validations:
+      required: true

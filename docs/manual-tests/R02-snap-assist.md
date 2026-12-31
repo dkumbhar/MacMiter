@@ -1,0 +1,10 @@
+# R02 — Snap Assist
+
+**On-device status:** `BLOCKED_MANUAL` · **Owner:** release tester. Use disposable windows. Automated geometry and fake window moves do not verify actual AX placement.
+
+1. Focus a resizable test window with two other eligible windows on the same display. Use **MacMiter → Quick Snap → Left Half + Assist…**. Check literal half placement and correct margins/gaps. Pick one of the other windows with arrows/Return, then repeat with **Right Half + Assist…** and click. Check exactly two windows moved and the third was untouched.
+2. Snap a window already in a half using the explicit Assist command: it should remain an exact half, not cycle. Use the existing **Restore Previous Size** command on a newly snapped window to verify it returns to its frame before the first successful snap. Repeat ordinary half snaps and confirm half → two-thirds → one-third behavior is unchanged in both profiles.
+3. Dismiss with Escape and click-away. Only the first window should be moved; no second candidate should be focused or moved implicitly. Repeat with no eligible second window; the first half snap should remain without a chooser.
+4. With a chooser open, close the second window, move the first out of its slot, change snap settings, or unplug the display. Confirm no unrelated window is moved, and no stale chooser applies placement against different geometry. Test with a portrait display and mixed backing scales.
+5. Try a minimized candidate, a resize-constrained app, and a live Accessibility revocation while the chooser is open. Verify the UI refuses or reports unverified placement, without claiming a second window moved successfully. An AX error can leave a partially moved window; check the actual frame. No Screen Recording or drag detector is needed.
+6. Verify focus, key navigation, VoiceOver, light/dark mode, and interaction with ordinary cycling, Window Shelf, and native macOS drag-to-edge. Record actual behavior and hardware/OS/build without including sensitive window titles.

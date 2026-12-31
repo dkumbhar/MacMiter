@@ -1,0 +1,40 @@
+name: CI
+# Hosted CI is paused: automatic runs on push and pull request are commented out below. Run the same checks
+# locally with ./scripts/run_checks.sh. To run this workflow by hand, use "Run workflow" on the Actions tab.
+# To turn automatic runs back on, uncomment the push and pull_request lines.
+on:
+  workflow_dispatch:
+#  push:
+#    branches: [main]
+#  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Build requires Swift 6.2 or newer; the compiled application targets macOS 14 or newer.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check tracked public-source files
+        run: ./scripts/check_public_tree.sh
+      - name: Toolchain versions
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: swift test
+        run: swift test
+      - name: xcodebuild test
+        run: xcodebuild test -scheme MacMiter-Package -destination 'platform=macOS'
+      - name: Package smoke test (not distributed)
+        run: |
+          output="$RUNNER_TEMP/macmiter-package"
+          SIGN_IDENTITY=- MACMITER_BUILD_DIR="$output" ./scripts/package_app.sh
+          test -x "$output/MacMiter.app/Contents/MacOS/MacMiterApp"
+          test -f "$output/MacMiter.app/Contents/Resources/MacMiter.icns"
+# CI uses protocol mocks only. It does NOT verify Accessibility, Screen Recording, the Dock or physical
+# displays; those acceptance cases stay BLOCKED_MANUAL until run on a physical Mac (TEST_PLAN.md).

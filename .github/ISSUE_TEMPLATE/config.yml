@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security or privacy vulnerability privately
+    url: https://github.com/dkumbhar/MacMiter/security/advisories/new
+    about: Do not post a vulnerability or private Mac data in a public issue.

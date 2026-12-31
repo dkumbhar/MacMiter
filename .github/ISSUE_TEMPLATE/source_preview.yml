@@ -1,0 +1,25 @@
+name: Source preview feedback
+description: Tell us about a real window workflow you tried, without sharing private data.
+title: "Preview: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying the source preview. There is no signed download yet. Please use dummy titles and never share the contents of your clipboard or real workspace files.
+  - type: dropdown
+    id: workflow
+    attributes:
+      label: Workflow you tried
+      options:
+        - Find a window and snap it beside another
+        - Save and restore a multi-display layout
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What worked, what did not, and what you normally do instead
+      description: Include macOS version and display arrangement if relevant. Estimates of how often you repeat the workflow are useful.
+    validations:
+      required: true

@@ -1,0 +1,213 @@
+import AppKit
+import MacMiterCore
+import Observation
+import SwiftUI
+
+@MainActor @Observable
+private final class TilingModel {
+    let candidates: [WindowDescriptor]
+    let display: DisplayDescriptor?
+    let settings: SnapSettings
+    var selected: Set<WindowID>
+    var message: String?
+    var working = false
+    var finished = false
+
+    init(candidates: [WindowDescriptor], display: DisplayDescriptor?, settings: SnapSettings, message: String? = nil) {
+        self.candidates = candidates; self.display = display; self.settings = settings; self.message = message
+        selected = Set(candidates.prefix(4).map(\.id))
+    }
+
+    var placements: [PlannedWindowFrame]? {
+        guard let display else { return nil }
+        return TilingPlan.make(windows: candidates.filter { selected.contains($0.id) }, display: display, settings: settings)
+    }
+}
+
+private struct TilingView: View {
+    let model: TilingModel
+    let apply: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if model.display != nil {
+                FeatureLabel("Choose two to four windows on the focused display.", .oneShotTiling, size: 24).font(.callout)
+                if let placements = model.placements, let area = model.display?.visibleFrame {
+                    GeometryReader { proxy in
+                        ZStack(alignment: .topLeading) {
+                            RoundedRectangle(cornerRadius: 4).fill(.quaternary)
+                            ForEach(Array(placements.enumerated()), id: \.element.id) { index, item in
+                                RoundedRectangle(cornerRadius: 4).fill(Color.accentColor.opacity(0.22))
+                                    .overlay { Text(String(index + 1)).font(.caption.bold()) }
+                                    .frame(width: item.target.width / area.width * proxy.size.width,
+                                           height: item.target.height / area.height * proxy.size.height)
+                                    .offset(x: (item.target.minX - area.minX) / area.width * proxy.size.width,
+                                            y: (item.target.minY - area.minY) / area.height * proxy.size.height)
+                            }
+                        }
+                    }
+                    .frame(height: 96)
+                    .accessibilityLabel("Preview of \(placements.count) window positions")
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 7) {
+                        ForEach(model.candidates) { window in
+                            Toggle(isOn: Binding(get: { model.selected.contains(window.id) }, set: { on in
+                                if on { model.selected.insert(window.id) } else { model.selected.remove(window.id) }
+                            })) {
+                                let app = NSRunningApplication(processIdentifier: window.pid)?.localizedName ?? window.bundleID ?? "App"
+                                Text("\(app) — \(window.title ?? "Untitled Window")").lineLimit(1)
+                            }
+                            .disabled(model.working || model.finished || (model.selected.count >= 4 && !model.selected.contains(window.id)))
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            if model.working { ProgressView("Applying window placement…") }
+            if let message = model.message { Text(message).font(.callout).foregroundStyle(.secondary) }
+            HStack {
+                Spacer()
+                Button(model.finished ? "Close" : "Cancel", action: close).keyboardShortcut(.cancelAction)
+                if model.display != nil && !model.finished {
+                    Button("Tile", action: apply).keyboardShortcut(.defaultAction)
+                        .disabled(model.working || model.placements == nil)
+                }
+            }
+        }
+        .padding(14)
+    }
+}
+
+/// One-shot tiling has no background behavior. The last confirmed placement has an in-memory undo receipt.
+@MainActor @Observable
+final class TilingPanel: NSObject, NSWindowDelegate {
+    private let registry: WindowRegistry
+    private let displays: DisplayRegistry
+    private let executor: VerifiedWindowPlacement
+    private let settingsStore: any SnapSettingsStore
+    private let focusedWindow: @Sendable () async -> WindowToken?
+    private var receipt: (placements: [PlannedWindowFrame], topology: [DisplayDescriptor])?
+    private var available = false
+    private var changing = false
+    @ObservationIgnored private var lifecycle = 0
+    @ObservationIgnored private var request: UUID?
+    @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var panel: ForegroundPickerPanel?
+    @ObservationIgnored private var previousApp: NSRunningApplication?
+    var canUndo: Bool { available && !changing && receipt != nil }
+
+    init(registry: WindowRegistry, displays: DisplayRegistry, executor: VerifiedWindowPlacement,
+         settingsStore: any SnapSettingsStore, focusedWindow: @escaping @Sendable () async -> WindowToken?) {
+        self.registry = registry; self.displays = displays; self.executor = executor
+        self.settingsStore = settingsStore; self.focusedWindow = focusedWindow
+    }
+
+    func setAvailable(_ available: Bool) {
+        self.available = available
+        if !available { lifecycle += 1; receipt = nil; dismiss() }
+    }
+
+    func open() {
+        guard available, !changing, request == nil else { return }
+        let id = UUID()
+        request = id
+        previousApp = NSWorkspace.shared.frontmostApplication
+        work = Task { [weak self] in
+            guard let self else { return }
+            let focused = await self.focusedWindow()
+            let snapshot = await self.registry.snapshot()
+            let topology = await self.displays.snapshot()
+            var display: DisplayDescriptor?
+            if let focused, focused.pid != ProcessInfo.processInfo.processIdentifier {
+                for window in snapshot where window.pid == focused.pid {
+                    if let resolved = await self.registry.resolve(window.id), resolved.token == focused {
+                        display = topology.first { $0.id == resolved.descriptor.displayID }
+                        break
+                    }
+                }
+            }
+            guard self.request == id, !Task.isCancelled else { return }
+            if let origin = self.previousApp, origin.processIdentifier != NSWorkspace.shared.frontmostApplication?.processIdentifier {
+                self.dismiss(); return
+            }
+            let candidates = display.map { chosen in snapshot.filter { TilingPlan.eligible($0, display: chosen) } } ?? []
+            guard let display, candidates.count >= 2, let settings = try? self.settingsStore.load() else {
+                self.present(TilingModel(candidates: [], display: nil, settings: .defaults,
+                                         message: "Focus an app window on a display with at least two movable windows."), topology: topology, id: id)
+                return
+            }
+            self.present(TilingModel(candidates: candidates, display: display, settings: settings), topology: topology, id: id)
+        }
+    }
+
+    func undo() {
+        guard canUndo, let receipt else { return }
+        dismiss()
+        let id = UUID()
+        request = id
+        previousApp = NSWorkspace.shared.frontmostApplication
+        self.receipt = nil // one-shot receipt, even when some windows have changed
+        let model = TilingModel(candidates: [], display: nil, settings: .defaults)
+        present(model, topology: receipt.topology, id: id, title: "Undo Last Tiling")
+        apply(receipt.placements, topology: receipt.topology, id: id, model: model, undoing: true)
+    }
+
+    private func present(_ model: TilingModel, topology: [DisplayDescriptor], id: UUID, title: String = "Tile Open Windows") {
+        let panel = ForegroundPickerPanel(pickerRect: NSRect(x: 0, y: 0, width: 420, height: model.display == nil ? 146 : 390))
+        panel.title = title
+        panel.delegate = self
+        panel.contentView = NSHostingView(rootView: TilingView(model: model, apply: { [weak self] in
+            guard let self, let placements = model.placements,
+                  let settings = try? self.settingsStore.load(), settings == model.settings else {
+                model.message = "Snap settings changed. Close and reopen the preview."; return
+            }
+            self.apply(placements, topology: topology, id: id, model: model, undoing: false)
+        }, close: { [weak self] in self?.dismiss(restoringApp: true) }))
+        self.panel = panel
+        panel.center()
+        panel.presentInFront()
+    }
+
+    private func apply(_ placements: [PlannedWindowFrame], topology: [DisplayDescriptor], id: UUID,
+                       model: TilingModel, undoing: Bool) {
+        guard available, request == id, !changing else { return }
+        let generation = lifecycle
+        changing = true
+        if !undoing { receipt = nil }
+        model.working = true
+        model.message = nil
+        let executor = self.executor
+        work = Task { [weak self] in
+            let result = await executor.apply(placements, topology: topology) { [weak self] in
+                await self?.valid(id) == true
+            }
+            guard let self else { return }
+            self.changing = false
+            if !undoing, !result.undo.isEmpty, self.lifecycle == generation {
+                self.receipt = (result.undo, topology)
+            }
+            guard self.request == id else { return }
+            model.working = false; model.finished = true; model.message = result.message
+        }
+    }
+
+    private func valid(_ id: UUID) -> Bool { available && request == id }
+
+    func dismiss(restoringApp: Bool = false) {
+        let restore = restoringApp && panel?.isKeyWindow == true && NSApp.isActive ? previousApp : nil
+        previousApp = nil; request = nil; work?.cancel(); work = nil
+        let closingPanel = panel
+        panel = nil
+        closingPanel?.delegate = nil
+        closingPanel?.close()
+        if let restore, !restore.isTerminated { restore.activate(options: []) }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        if notification.object as? NSPanel === panel { dismiss() }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool { dismiss(restoringApp: true); return false }
+}

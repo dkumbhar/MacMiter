@@ -1,0 +1,9 @@
+# R07 — Settings Backup and Import
+
+**Status:** `BLOCKED_MANUAL` · **Owner:** release tester. Use a disposable MacMiter configuration and inspect only test fixtures.
+
+1. In **Settings → General → Settings Backup and Import**, export a JSON backup. Verify it has only format version, profile shortcut overrides, snap geometry, and custom snap templates. Ensure no workspace titles/frames, clipboard contents or preferences, app paths, display identifiers, module enable flags, or active profile/drag setting appear. Template names are user-authored text; inspect them before sharing a backup.
+2. Change a disposable shortcut and margin, import the backup, and review the sections. First cancel and confirm nothing changes. Repeat and select only geometry. Click **Apply on Next Launch**; current settings stay active until you quit and reopen. Confirm only geometry restored. Verify no Accessibility or Screen Recording request when using backup controls.
+3. Repeat with shortcuts for both profiles. The active profile must stay unchanged. Exercise a reserved chord in a test fixture (validation must reject it) and an otherwise valid chord held by another app (startup should roll back a rejected changed active binding). Modules not running cannot test OS-level conflicts until later enabled.
+4. Try **Restore Previous Settings…** after an import. Verify it stages for next launch and refuses to overwrite newer local edits. Interrupt after staging, and in a disposable test location simulate failure to write or restore a settings file; check that the local journal remains when recovery cannot finish. Do not manually edit or delete a real recovery journal during this test.
+5. Verify import/export file dialogs, preview toggles, cancel, status messages, keyboard navigation, and VoiceOver. Keep the backup file local for the test.

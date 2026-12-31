@@ -1,0 +1,40 @@
+.DS_Store
+.build/
+*.xcuserstate
+xcuserdata/
+DerivedData/
+.env
+.env.*
+*.p12
+*.mobileprovision
+*.cer
+build/
+
+# Local credentials, signing materials, and workspace state
+*.p8
+*.pem
+*.key
+*.provisionprofile
+*.keychain
+*.keychain-db
+.netrc
+.aws/
+.ssh/
+.codex/
+.agents/
+.bob/
+.swiftpm/configuration/
+
+# Packaged builds and local app data
+*.app
+*.dmg
+*.pkg
+*.xcarchive
+*.xcresult
+clipboard-history.json
+clipboard-history.json.*
+settings-import-recovery.json
+
+# Local optimization workspace (benchmarks, isolated package copy)
+.weco/
+.vscode/
